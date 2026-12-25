@@ -44,3 +44,5 @@ foreach($file in 'ffmpeg.exe','ffprobe.exe','yt-dlp.exe','gallery-dl.exe','fixtu
 Remove-Item -LiteralPath "$base\pkg\bin"
 Remove-Item -LiteralPath "$base\pkg"
 Remove-Item -LiteralPath $base
+# The intentionally broken probe leaves a nonzero native exit code in PowerShell.
+exit 0

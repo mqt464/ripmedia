@@ -1,5 +1,11 @@
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+function Get-ReleaseHash([string]$Path) {
+ $sha=[Security.Cryptography.SHA256]::Create()
+ $stream=[IO.File]::OpenRead($Path)
+ try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+ finally { $stream.Dispose(); $sha.Dispose() }
+}
 $bin=$env:RM_BIN
 $root=Join-Path $env:LOCALAPPDATA 'ripmedia-v2'
 $action=$env:RM_ACTION
@@ -48,7 +54,7 @@ foreach($entry in $components){
  }elseif(Test-Path -LiteralPath $target){
  if($name -eq 'ffmpeg'){
  if((Test-Path -LiteralPath "$bin\ffprobe.exe") -and ((& $target -version | Select-Object -First 1) -like "ffmpeg version $($release.tag_name)*")){continue}
- }elseif((Get-FileHash -LiteralPath $target).Hash -eq $hash){continue}
+ }elseif((Get-ReleaseHash $target) -eq $hash){continue}
  }
  if($action -eq 'check'){if(Test-Path -LiteralPath $target){$pending+=$name};continue}
  Write-Output "  Installing $name $($release.tag_name)"
@@ -56,7 +62,7 @@ foreach($entry in $components){
  $file=Join-Path $stage "$name.exe"
  if($name -eq 'ffmpeg'){$file=Join-Path $stage 'ffmpeg.zip'}
  Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $file -TimeoutSec 300
- if((Get-FileHash -LiteralPath $file).Hash -ne $hash){throw "Checksum mismatch for $name"}
+ if((Get-ReleaseHash $file) -ne $hash){throw "Checksum mismatch for $name"}
  $names=@($name)
  if($name -eq 'ffmpeg'){
  Add-Type -AssemblyName System.IO.Compression.FileSystem

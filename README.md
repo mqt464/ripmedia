@@ -7,7 +7,7 @@ Windows x64 media downloader. By default ripmedia keeps the best available sourc
 Run this in PowerShell to install ripmedia and its tools for your Windows account.
 
 ```powershell
-irm https://raw.githubusercontent.com/mqt464/ripmedia/v2.0.0/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/mqt464/ripmedia/main/scripts/install.ps1 | iex
 ```
 
 If you already have v1.0.4, run `ripmedia update` and then `ripmedia version`.

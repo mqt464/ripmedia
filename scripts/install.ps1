@@ -1,35 +1,40 @@
-$ErrorActionPreference = 'Stop'
-$repo = 'mqt464/ripmedia'
-$root = Join-Path $env:LOCALAPPDATA 'ripmedia'
-$versions = Join-Path $root 'versions'
-$bin = Join-Path $root 'bin'
-
-$release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'ripmedia-installer' }
-$zipAsset = $release.assets | Where-Object { $_.name -eq 'ripmedia-win-x64.zip' } | Select-Object -First 1
-$sumAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS' } | Select-Object -First 1
-if (-not $zipAsset -or -not $sumAsset) { throw 'The latest ripmedia release is incomplete.' }
-
-$temp = Join-Path ([IO.Path]::GetTempPath()) ("ripmedia-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $temp | Out-Null
-try {
-  $zip = Join-Path $temp 'ripmedia-win-x64.zip'
-  Invoke-WebRequest $zipAsset.browser_download_url -OutFile $zip
-  # Windows PowerShell 5.1 exposes Invoke-WebRequest .Content as a byte array.
-  # Invoke-RestMethod decodes this text asset consistently in both Windows
-  # PowerShell and PowerShell 7+, so the checksum regex sees the actual file.
-  $sums = Invoke-RestMethod $sumAsset.browser_download_url -Headers @{ 'User-Agent' = 'ripmedia-installer' }
-  $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($sums -notmatch "(?im)^$hash\s+\*?ripmedia-win-x64\.zip\r?$") { throw 'Release checksum verification failed.' }
-  $target = Join-Path $versions $release.tag_name
-  if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -Recurse }
-  New-Item -ItemType Directory -Path $target -Force | Out-Null
-  Expand-Archive -LiteralPath $zip -DestinationPath $target -Force
-  New-Item -ItemType Directory -Path $bin -Force | Out-Null
-  Set-Content -LiteralPath (Join-Path $bin 'ripmedia.cmd') -Value "@echo off`r`n`"$target\ripmedia.exe`" %*" -NoNewline
-  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (($userPath -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ';' + $bin), 'User') }
-  if (($env:Path -split ';') -notcontains $bin) { $env:Path += ';' + $bin }
-  Write-Host "ripmedia $($release.tag_name) installed. Run: ripmedia --help"
-} finally {
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -Recurse }
+param([string]$LocalBuild,[switch]$SessionOnly)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$bin=Join-Path $env:LOCALAPPDATA 'ripmedia-v2\bin'
+New-Item -ItemType Directory -Force -Path $bin|Out-Null
+$exe=Join-Path $bin 'ripmedia.exe'
+$marker=Join-Path $bin '.installed'
+if(Test-Path -LiteralPath $exe){
+ if(!(Test-Path -LiteralPath $marker)){throw 'An unmanaged ripmedia.exe already exists here.'}
+ & $exe update
+ if($LASTEXITCODE){throw 'Update failed'}
+}else{
+ $tmp=Join-Path $bin ([guid]::NewGuid().ToString('N')+'.exe')
+ try{
+ if($LocalBuild){
+ Copy-Item -LiteralPath $LocalBuild -Destination $tmp
+ }else{
+ $release=Invoke-RestMethod 'https://api.github.com/repos/mqt464/ripmedia/releases/latest'
+ $asset=$release.assets|Where-Object name -eq 'ripmedia.exe'|Select-Object -First 1
+ if(!$asset -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$'){throw 'No verifiable v2 release is available.'}
+ Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $tmp
+ if("sha256:$((Get-FileHash -LiteralPath $tmp).Hash)" -ne $asset.digest){throw 'ripmedia checksum mismatch'}
+ }
+ & $tmp version
+ if($LASTEXITCODE){throw 'The downloaded build failed its version check'}
+ Move-Item -LiteralPath $tmp -Destination $exe
+ Set-Content -LiteralPath $marker -Value 'v2'
+ & $exe update
+ if($LASTEXITCODE){throw 'Dependency setup failed. Rerun the installer to retry.'}
+ }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}
 }
+if($SessionOnly){Set-Content -LiteralPath $marker -Value 'session'}
+if(!$SessionOnly){
+ Set-Content -LiteralPath $marker -Value 'v2'
+ $userPath=[Environment]::GetEnvironmentVariable('Path','User')
+ $parts=@($bin)+@($userPath -split ';'|Where-Object {$_ -and $_ -ne $bin})
+ [Environment]::SetEnvironmentVariable('Path',($parts -join ';'),'User')
+}
+$env:Path=(@($bin)+@($env:Path -split ';'|Where-Object {$_ -and $_ -ne $bin})) -join ';'
+Write-Output "Installed $exe"

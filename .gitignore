@@ -1,7 +1,4 @@
-ripmedia_ARCHIVE/
-.vs/
-bin/
-obj/
-artifacts/
-TestResults/
-src/Ripmedia.Cli/tools/
+/.archive/
+/artifacts/
+/ripmedia.exe
+/ripmedia

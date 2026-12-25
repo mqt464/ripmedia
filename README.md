@@ -1,40 +1,93 @@
-# ripmedia
+# ripmedia v2
 
-`ripmedia` is a Windows CLI that downloads media from yt-dlp-compatible public or user-authorized URLs while preserving the source's chosen format by default.
+Windows x64 media downloader. By default ripmedia keeps the best available source streams and merges them without re-encoding. Use only URLs you have permission to download.
 
-## Install
+## Install on Windows
+
+Run this in PowerShell to install ripmedia and its tools for your Windows account.
 
 ```powershell
-irm https://raw.githubusercontent.com/mqt464/ripmedia/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/mqt464/ripmedia/v2.0.0/scripts/install.ps1 | iex
 ```
 
-The installer downloads a verified GitHub Release bundle. It includes ripmedia, yt-dlp, and FFmpeg—no Python or separate setup is required.
+If you already have v1.0.4, run `ripmedia update` and then `ripmedia version`.
 
-## Use
+## Run from this checkout
+
+Run these commands in PowerShell with Go 1.23 or newer. The build script also accepts a local Go installation under artifacts/go.
 
 ```powershell
-ripmedia "https://soundcloud.com/artist/track"
-ripmedia download "https://example.com/video" --format mp4
-ripmedia "https://example.com/video" --mp4
-ripmedia "https://example.com/audio" --mp3
-ripmedia info "https://example.com/video" --formats
+.\build.ps1
+.\artifacts\ripmedia.exe update
+.\artifacts\ripmedia.exe doctor
+.\artifacts\ripmedia.exe demo
+```
+
+Install the local build for the current Windows user with one command after building.
+
+```powershell
+.\scripts\install.ps1 -LocalBuild .\artifacts\ripmedia.exe
+```
+
+Running the installer without arguments downloads the latest release and checks its SHA256 against the GitHub release asset digest. It installs under %LOCALAPPDATA%\ripmedia-v2\bin and prepends that directory to the user PATH. An older installation stays in place. Use Get-Command ripmedia -All to check which copy PowerShell selects. Use ripmedia uninstall to remove the installed tools and PATH entry. It keeps settings, resumable files and downloaded media.
+
+## Upgrading from v1.0.4
+
+Run `ripmedia update`, then `ripmedia version`. The v1 updater needs a public latest release containing ripmedia-win-x64.zip and SHA256SUMS. A private repository or a prerelease alone cannot serve the installed v1 updater.
+
+For a private checkout with the original ripmedia.cmd launcher, build v2, run its update command to restore the tools, then run `./scripts/package.ps1` and `./scripts/stage-v1.ps1` once. This stages the local bundle alongside v1. The next `ripmedia update` runs a health check and switches the launcher. The original ripmedia.cmd still runs v1 directly.
+
+V2 respects the v1 download directory and NoColor preference if no v2 configuration exists. It keeps the original settings untouched. Choose a browser again with `ripmedia cookies` if needed. V2 defaults to source format.
+
+## Download
+
+```powershell
+ripmedia "<url>"
+ripmedia "<url>" --audio
+ripmedia "<url>" --mp3
+ripmedia "<url>" --mp4 --quality 1080 --chapters
+ripmedia "<url>" --thumbnail
+ripmedia "<url>" --formats
+ripmedia "<url>" --info
+ripmedia "<url>" --no-playlist -o "D:\Media"
+ripmedia "<url>" --images
+```
+
+Quote URLs that contain PowerShell operators. Pass multiple URLs to process them in sequence. Use --help for available conversions. Converting to a lossless format cannot restore missing detail.
+
+* YouTube supports a maximum video height, optional chapters, thumbnails, format inspection and playlists. If available, ripmedia enables Node for yt-dlp. Some formats require a supported JavaScript runtime or an authorised session.
+* SoundCloud uses numbered collection folders and requests artist, track, album and cover metadata where the source and output container support them.
+* TikTok prefers playback streams when available. An embedded watermark may remain. Use a /photo/ URL or --images for slideshows.
+* Instagram and X use gallery-dl for posts with multiple attachments. Use --images for images alone. Audio and format overrides use yt-dlp and apply to supported video posts.
+* Other sites use yt-dlp. Site changes, private content and regional limits can affect availability.
+
+The terminal shows a playlist preview when flat metadata is available. Very long lists scroll. Progress goes to stderr and redirected stdout receives file paths. Set NO_COLOR to disable colour.
+
+## Reliability and privacy
+
+Use Ctrl+C to stop. Repeat the same command to resume yt-dlp partial files when the server supports byte ranges. Some streaming sources must restart. ripmedia asks yt-dlp to retry temporary failures and reject missing fragments. FFprobe checks for a readable media stream before ripmedia reports a saved download. This is a structural check, not an end-to-end decode.
+
+Settings and download state live under %APPDATA%\ripmedia-v2. The downloads folder contains resumable working files and receipts for single downloads. Receipts store the final path, size and modification time. Delete the corresponding receipt to recheck a changed source. Existing files are protected from overwrite. Playlists are rechecked for new items.
+
+```powershell
+ripmedia config
+ripmedia cookies list
 ripmedia cookies
+ripmedia cookies status
+ripmedia "<url>" --no-cookies
+ripmedia cookies clear
 ```
 
-By default ripmedia saves the highest-quality source video and audio streams available to Downloads, merging them with FFmpeg when needed, without transcoding. When you select a browser profile with `ripmedia cookies`, YouTube downloads use that profile's authorized session and the bundled local token provider to access high-quality streams. `--audio` selects the best source audio; `--mp3`, `--mp4`, and `--format` explicitly convert using FFmpeg. Supported conversion targets are `mp3`, `m4a`, `aac`, `flac`, `ogg`, `opus`, `wav`, `mp4`, `mkv`, and `webm`.
+Run ripmedia config to open %APPDATA%\ripmedia-v2\config.json in your default JSON editor. The first run creates the file or migrates your previous settings.json. Save your edits before running the next command.
 
-Run `ripmedia config` to open `settings.json` in your default JSON or text editor. Leave `DefaultAudioFormat` and `DefaultVideoFormat` blank to keep source formats; set them to a supported audio or video format to convert downloads of that media type. Per-download `--format`, `--mp3`, and `--mp4` options take precedence.
+Run ripmedia demo cookies to try the picker with sample profiles. Use Up and Down to move, Enter to review a profile, then Right and Enter to allow access. Esc goes back or cancels. Choose Disconnect to forget the profile. Narrow terminals and redirected input use the numbered prompt.
 
-SoundCloud playlists are saved as numbered collection folders and tagged with available metadata and artwork. TikTok downloads the best stream made available by the extractor; ripmedia does not remove an embedded watermark or bypass DRM, paywalls, logins, or access controls.
+Cookie access is off by default. Selecting a profile and typing yes authorises the download tools to use that profile on subsequent requests. ripmedia saves the profile reference only. Windows or the browser may prevent access. Use the custom option for unrecognised profile directories.
 
-## Commands
+## Updates and development
 
-`download` (default), `info`, `cookies`, `config`, `webhost`, `update`, `version`, and `help`.
+After a daily background check, commands display cached notices. Change checks and notifications separately with ripmedia config. The offline demo skips checks. Run ripmedia update to fetch available Windows releases of ripmedia, yt-dlp, FFmpeg with FFprobe, and gallery-dl. The updater manages executables beside ripmedia. Keep unrelated tools outside that directory. System PATH copies are left alone. Each component is checked against its release digest before installation. FFmpeg and FFprobe are replaced as a pair. Updates require network access to GitHub.
 
-`ripmedia webhost` opens a minimal local downloader at `http://127.0.0.1:4747`. Paste a URL followed by any download flags and press Enter to queue it (for example, `https://example.com/video --mp3`); further URLs run in parallel. Quote flag values containing spaces, such as `--output-dir "C:\Media Files"`. Keep the terminal open while downloads run; press Ctrl+C to stop the web host. It skips browser-profile cookies because it opens a browser itself; use a configured cookies file if an authorized URL requires authentication.
+Run go test ./... and go vet ./... with the tools available. scripts/test-update.ps1 exercises a failed upgrade using a local release fixture. The Windows workflow tests builds on pushes and pull requests. Pushing a v2.x.y tag publishes the executable after tests pass.
 
-`ripmedia cookies` shows an interactive browser-profile menu. It stores a profile reference only; it does not export browser cookies. You may also pass `--cookies <netscape.txt>` or `--cookies-from-browser <yt-dlp-spec>` per command.
-
-## License
-
-GPL-3.0-only. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+GPL-3.0-only. See LICENSE and THIRD_PARTY_NOTICES.md.

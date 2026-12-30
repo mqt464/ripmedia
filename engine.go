@@ -55,9 +55,13 @@ func (o options) special(ctx context.Context, raw string) (bool, error) {
 		if _, err := exec.LookPath(tool); err != nil {
 			return true, fmt.Errorf("install gallery-dl with ripmedia update")
 		}
-		args := []string{"--config-ignore", "--windows-filenames", "--retries", "3", "-D", filepath.Join(o.dir, site), "-o", "extractor.twitter.videos=true", "-o", "extractor.instagram.videos=true"}
+		args := []string{"--config-ignore", "--windows-filenames", "--retries", "3", "-D", o.dir, "-o", "extractor.twitter.videos=true", "-o", "extractor.instagram.videos=true"}
 		if o.images {
-			args = append(args, "--filter", "extension.lower() in ('jpg','png','jpeg','webp','avif','gif')")
+			filter := "extension.lower() in ('jpg','png','jpeg','webp','avif','gif')"
+			if site == "X" {
+				filter += " or type == 'animated_gif'"
+			}
+			args = append(args, "--filter", filter)
 		}
 		if o.single {
 			args = append(args, "--range", "1")
@@ -120,7 +124,11 @@ func (o options) key(raw string) string {
 }
 
 func runGallery(ctx context.Context, tool string, args []string, raw string) error {
-	args = append(args, "-w", "--Print", "after:FILE {_path}", "--Print", "skip:FILE {_path}", "--", raw)
+	fileTemplate := "FILE {_path}"
+	if route(raw).name == "X" {
+		fileTemplate = "FILE {type|_lit[unknown]} {_path}"
+	}
+	args = append(args, "-w", "--Print", "after:"+fileTemplate, "--Print", "skip:"+fileTemplate, "--", raw)
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8")
 	pipe, err := cmd.StdoutPipe()
@@ -145,6 +153,24 @@ func runGallery(ctx context.Context, tool string, args []string, raw string) err
 		if !ok {
 			d.event("WARNING: " + scanner.Text())
 			continue
+		}
+		if route(raw).name == "X" {
+			kind, source, found := strings.Cut(path, " ")
+			if !found {
+				err = fmt.Errorf("invalid gallery output: %s", path)
+			} else {
+				path = source
+				if kind == "animated_gif" {
+					d.event("STEP Converting animation to GIF")
+					path, err = animationGIF(ctx, source)
+				}
+			}
+			if err != nil {
+				pipe.Close()
+				cmd.Process.Kill()
+				cmd.Wait()
+				return err
+			}
 		}
 		if err = verify(ctx, path); err != nil {
 			pipe.Close()
@@ -174,4 +200,48 @@ func runGallery(ctx context.Context, tool string, args []string, raw string) err
 		return fmt.Errorf("no matching attachments found")
 	}
 	return nil
+}
+
+// X serves animated GIF attachments as video. Publish a verified conversion
+// without overwriting an existing file, and retain the source if conversion fails.
+func animationGIF(ctx context.Context, source string) (string, error) {
+	if !filepath.IsAbs(source) {
+		return "", fmt.Errorf("expected an absolute media path")
+	}
+	if strings.EqualFold(filepath.Ext(source), ".gif") {
+		return source, verify(ctx, source)
+	}
+	dest := strings.TrimSuffix(source, filepath.Ext(source)) + ".gif"
+	if _, err := os.Lstat(dest); err == nil {
+		if err := verify(ctx, dest); err != nil {
+			return "", err
+		}
+		if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
+			return "", fmt.Errorf("GIF saved at %s but could not remove source: %w", dest, err)
+		}
+		return dest, nil
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(source), ".ripmedia-*.gif")
+	if err != nil {
+		return "", err
+	}
+	temp.Close()
+	defer os.Remove(temp.Name())
+	cmd := exec.CommandContext(ctx, localTool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source,
+		"-filter_complex", "[0:v:0]split[a][b];[a]palettegen[p];[b][p]paletteuse", "-an", "-loop", "0", temp.Name())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("converting animation to GIF (source kept at %s): %w: %s", source, err, strings.TrimSpace(string(out)))
+	}
+	if err := verify(ctx, temp.Name()); err != nil {
+		return "", err
+	}
+	if err := os.Link(temp.Name(), dest); err != nil {
+		return "", fmt.Errorf("saving GIF (source kept at %s): %w", source, err)
+	}
+	if err := os.Remove(source); err != nil {
+		return "", fmt.Errorf("GIF saved at %s but could not remove source: %w", dest, err)
+	}
+	return dest, nil
 }

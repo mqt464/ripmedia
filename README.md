@@ -55,10 +55,12 @@ ripmedia "<url>" --images
 
 Quote URLs that contain PowerShell operators. Pass multiple URLs to process them in sequence. Use --help for available conversions. Converting to a lossless format cannot restore missing detail.
 
+Individual downloads, including social posts with multiple attachments, save directly into Downloads (or the folder selected with -o). YouTube playlists and SoundCloud collections save into a subfolder named after the playlist or collection.
+
 * YouTube supports a maximum video height, optional chapters, thumbnails, format inspection and playlists. If available, ripmedia enables Node for yt-dlp. Some formats require a supported JavaScript runtime or an authorised session.
 * SoundCloud uses numbered collection folders and requests artist, track, album and cover metadata where the source and output container support them.
 * TikTok prefers playback streams when available. An embedded watermark may remain. Use a /photo/ URL or --images for slideshows.
-* Instagram and X use gallery-dl for posts with multiple attachments. Use --images for images alone. Audio and format overrides use yt-dlp and apply to supported video posts.
+* Instagram and X use gallery-dl for posts with multiple attachments. X animated GIF attachments are converted from the supplied MP4 to looping GIFs by default; regular videos keep their source format. Use --images for images, including X animations. Audio and format overrides use yt-dlp and apply to supported video posts; use --mp4 to keep an X animation as video.
 * Other sites use yt-dlp. Site changes, private content and regional limits can affect availability.
 
 The terminal shows a playlist preview when flat metadata is available. Very long lists scroll. Progress goes to stderr and redirected stdout receives file paths. Set NO_COLOR to disable colour.

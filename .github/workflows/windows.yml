@@ -41,6 +41,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           path: source
-      - run: gh release create "$env:GITHUB_REF_NAME" ./ripmedia.exe ./ripmedia-win-x64.zip ./SHA256SUMS ./source/LICENSE ./source/THIRD_PARTY_NOTICES.md --repo "$env:GITHUB_REPOSITORY" --generate-notes
+      - run: |
+          $notes = "./source/docs/releases/$env:GITHUB_REF_NAME.md"
+          $noteArgs = if (Test-Path -LiteralPath $notes) { @('--notes-file', $notes) } else { @('--generate-notes') }
+          gh release create "$env:GITHUB_REF_NAME" ./ripmedia.exe ./ripmedia-win-x64.zip ./SHA256SUMS ./source/LICENSE ./source/THIRD_PARTY_NOTICES.md --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ripmedia $env:GITHUB_REF_NAME" --latest @noteArgs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
         env:
           GH_TOKEN: ${{ github.token }}
